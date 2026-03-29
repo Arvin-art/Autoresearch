@@ -202,8 +202,10 @@ def score_single_example(extracted: dict, expected: dict) -> dict[str, float]:
         normalize(expected.get("chief_complaint", "")).split()
     )
 
-    # Diagnoses
+    # Diagnoses — LLMs sometimes wrap the dict in a list; unwrap if so
     d_ext = extracted.get("diagnoses", {}) or {}
+    if isinstance(d_ext, list):
+        d_ext = d_ext[0] if d_ext else {}
     d_exp = expected.get("diagnoses", {}) or {}
     primary_ok = normalize(d_ext.get("primary", "")) in normalize(d_exp.get("primary", ""))
     secondary_score = score_list_field(d_ext.get("secondary", []), d_exp.get("secondary", []))
@@ -211,6 +213,8 @@ def score_single_example(extracted: dict, expected: dict) -> dict[str, float]:
 
     # Medications — current (the hardest field)
     m_ext = extracted.get("medications", {}) or {}
+    if isinstance(m_ext, list):
+        m_ext = m_ext[0] if m_ext else {}
     m_exp = expected.get("medications", {}) or {}
     scores["medications_current"] = score_medication_list(
         m_ext.get("current", []), m_exp.get("current", [])

@@ -13,16 +13,13 @@ import csv
 from datetime import datetime
 from pathlib import Path
 from dotenv import load_dotenv
-from openai import OpenAI
+from groq import Groq
 import git
 
 load_dotenv()
-client = OpenAI(
-    base_url="https://openrouter.ai/api/v1",
-    api_key=os.getenv("OPENROUTER_API_KEY"),
-)
+client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
-EXPERIMENTER_MODEL = "nvidia/nemotron-3-super-120b-a12b:free"
+EXPERIMENTER_MODEL = "llama-3.3-70b-versatile"
 RESULTS_FILE = "results.tsv"
 FAILURES_FILE = "last_failures.json"
 MIN_IMPROVEMENT = 0.3  # minimum score gain to keep a change (avoids noise)
@@ -147,7 +144,11 @@ def git_commit(repo: git.Repo, message: str):
     repo.index.commit(message)
 
 def git_revert(repo: git.Repo):
-    repo.git.reset("HEAD~1", "--hard")
+    # Soft reset moves HEAD back without touching the working tree,
+    # then restore only prompt.md from the (now-current) HEAD.
+    # This preserves edits to autoprompt.py, eval.py, etc.
+    repo.git.reset("--soft", "HEAD~1")
+    repo.git.checkout("--", "prompt.md")
 
 def log_result(commit_hash: str, score_before: float, score_after: float,
                status: str, description: str):
@@ -221,8 +222,18 @@ def run_loop():
             )
             log(f"Proposed: {description}")
         except Exception as e:
-            log(f"Experimenter failed: {e}. Retrying in 10s...")
-            time.sleep(10)
+            err_str = str(e)
+            if "429" in err_str or "rate_limit" in err_str.lower():
+                if "per_day" in err_str or "tokens per day" in err_str.lower():
+                    secs_until_midnight = 86400 - (time.time() % 86400)
+                    log(f"Groq daily limit hit. Sleeping {secs_until_midnight/3600:.1f}h until UTC midnight...")
+                    time.sleep(secs_until_midnight + 30)
+                else:
+                    log("Groq rate limited (per-minute). Sleeping 60s...")
+                    time.sleep(60)
+            else:
+                log(f"Experimenter failed: {e}. Retrying in 10s...")
+                time.sleep(10)
             continue
 
         if new_prompt.strip() == current_prompt.strip():
