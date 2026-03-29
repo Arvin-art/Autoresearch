@@ -73,7 +73,18 @@ def extract_with_llm(client: Groq, prompt: str, note: str) -> dict | None:
             raw = _repair_json(response.choices[0].message.content)
             return ClinicalExtraction.model_validate_json(raw).model_dump()
         except Exception as e:
-            if "rate_limit" in str(e).lower() and attempt < MAX_RETRIES - 1:
+            err_str = str(e)
+            # Salvage Groq's failed_generation (e.g. bp: 145/90 unquoted)
+            if "json_validate_failed" in err_str:
+                try:
+                    body = getattr(e, 'body', {}) or {}
+                    failed_gen = body.get('error', {}).get('failed_generation', '')
+                    if failed_gen:
+                        repaired = _repair_json(failed_gen)
+                        return ClinicalExtraction.model_validate_json(repaired).model_dump()
+                except Exception:
+                    pass
+            if "rate_limit" in err_str.lower() and attempt < MAX_RETRIES - 1:
                 print(f"  Rate limit hit, waiting {RETRY_DELAY}s...")
                 time.sleep(RETRY_DELAY)
             else:

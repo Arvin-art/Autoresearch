@@ -18,6 +18,13 @@ class DiagnosesInfo(BaseModel):
     primary: str = ""
     secondary: List[str] = []
 
+    @field_validator("primary", mode="before")
+    @classmethod
+    def coerce_primary(cls, v: Any) -> str:
+        if isinstance(v, list):
+            return v[0] if v else ""
+        return str(v) if v is not None else ""
+
 
 class MedicationItem(BaseModel):
     name: str = ""
@@ -63,6 +70,13 @@ class VitalsInfo(BaseModel):
 class DatesInfo(BaseModel):
     symptom_onset: str = ""
     admission: str = ""
+
+    @field_validator("symptom_onset", "admission", mode="before")
+    @classmethod
+    def coerce_date(cls, v: Any) -> str:
+        if v is None:
+            return ""
+        return str(v)
 
 
 class ClinicalExtraction(BaseModel):
