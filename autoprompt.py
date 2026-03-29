@@ -78,7 +78,7 @@ def get_experimenter_suggestion(
     # Format recent history for context
     history_text = ""
     if history:
-        recent = history[-5:]  # last 5 experiments
+        recent = history[-3:]  # last 3 experiments
         history_text = "\n\nRECENT EXPERIMENT HISTORY:\n"
         for h in recent:
             history_text += f"  [{h['status'].upper()}] Score: {h['score_before']:.1f} → {h['score_after']:.1f} | {h['description']}\n"
@@ -89,13 +89,12 @@ def get_experimenter_suggestion(
         field_avgs = failures.get("field_averages", {})
         weak_fields = [f for f, v in field_avgs.items() if v < 0.6]
         failures_text = f"""
-CURRENT FIELD SCORES:
-{json.dumps(field_avgs, indent=2)}
+CURRENT FIELD SCORES: {json.dumps(field_avgs)}
 
 WEAKEST FIELDS: {', '.join(weak_fields)}
 
-WORST PERFORMING EXAMPLES:
-{json.dumps(failures.get('worst_examples', [])[:3], indent=2)}
+WORST EXAMPLE:
+{json.dumps(failures.get('worst_examples', [])[:1])}
 """
 
     prompt_to_experimenter = f"""
@@ -134,10 +133,29 @@ Return only valid JSON. No other text.
         messages=[{"role": "user", "content": prompt_to_experimenter}],
         response_format={"type": "json_object"},
         temperature=0.7,
+        max_tokens=1024,
     )
 
-    result = json.loads(response.choices[0].message.content)
-    return result["description"], result["new_prompt"]
+    try:
+        content = response.choices[0].message.content
+        result = json.loads(content)
+        
+        description = result.get("description", "No description provided")
+        new_prompt = result.get("new_prompt")
+        
+        if new_prompt is None:
+            raise ValueError("Experimenter did not return a 'new_prompt' field.")
+            
+        # Ensure new_prompt is a string. If it's a dict/list, stringify it
+        if not isinstance(new_prompt, str):
+            new_prompt = json.dumps(new_prompt) if isinstance(new_prompt, (dict, list)) else str(new_prompt)
+            
+        return str(description), str(new_prompt)
+        
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        log(f"Failed to parse experimenter response: {e}")
+        log(f"Raw response: {response.choices[0].message.content[:500]}...")
+        raise e
 
 def git_commit(repo: git.Repo, message: str):
     repo.index.add(["prompt.md"])
@@ -223,13 +241,16 @@ def run_loop():
             log(f"Proposed: {description}")
         except Exception as e:
             err_str = str(e)
-            if "429" in err_str or "rate_limit" in err_str.lower():
+            if "429" in err_str or "rate_limit" in err_str.lower() or "400" in err_str:
                 if "per_day" in err_str or "tokens per day" in err_str.lower():
                     secs_until_midnight = 86400 - (time.time() % 86400)
                     log(f"Groq daily limit hit. Sleeping {secs_until_midnight/3600:.1f}h until UTC midnight...")
                     time.sleep(secs_until_midnight + 30)
+                elif "failed_generation" in err_str or "failed to generate json" in err_str.lower():
+                    log("Groq failed to generate JSON. This can happen with long outputs or complex prompts. Retrying in 10s...")
+                    time.sleep(10)
                 else:
-                    log("Groq rate limited (per-minute). Sleeping 60s...")
+                    log("Groq rate limited or temporary issue. Sleeping 60s...")
                     time.sleep(60)
             else:
                 log(f"Experimenter failed: {e}. Retrying in 10s...")
