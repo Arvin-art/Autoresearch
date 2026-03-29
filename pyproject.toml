@@ -10,4 +10,5 @@ dependencies = [
     "gitpython>=3.1.0",
     "openai",
     "tqdm>=4.66.0",
+    "pydantic>=2.0.0",
 ]
