@@ -84,9 +84,27 @@ def extract_with_llm(client: Groq, prompt: str, note: str) -> dict | None:
                         return ClinicalExtraction.model_validate_json(repaired).model_dump()
                 except Exception:
                     pass
-            if "rate_limit" in err_str.lower() and attempt < MAX_RETRIES - 1:
-                print(f"  Rate limit hit, waiting {RETRY_DELAY}s...")
-                time.sleep(RETRY_DELAY)
+            if "rate_limit" in err_str.lower():
+                if attempt >= MAX_RETRIES - 1:
+                    print(f"  Extraction failed after {MAX_RETRIES} attempts: {e}")
+                    return None
+                # Parse "Please try again in Xs" from error, fall back to RETRY_DELAY
+                wait = RETRY_DELAY
+                m = re.search(r'try again in (\d+)m(\d+(?:\.\d+)?)s', err_str)
+                if m:
+                    wait = int(m.group(1)) * 60 + float(m.group(2)) + 5
+                else:
+                    m2 = re.search(r'try again in (\d+(?:\.\d+)?)s', err_str)
+                    if m2:
+                        wait = float(m2.group(1)) + 5
+                # TPD exhausted: sleep until UTC midnight
+                if "per_day" in err_str or "tokens per day" in err_str.lower():
+                    secs = 86400 - (time.time() % 86400)
+                    print(f"  Daily token limit hit. Sleeping {secs/3600:.1f}h until UTC midnight...")
+                    time.sleep(secs + 30)
+                else:
+                    print(f"  Rate limit hit, waiting {wait:.0f}s...")
+                    time.sleep(wait)
             else:
                 print(f"  Extraction failed: {e}")
                 return None
