@@ -11,4 +11,6 @@ Return the following fields:
 - dates (symptom_onset, admission)
 - negated_symptoms (list of symptoms the patient explicitly denied)
 
+Do not include symptoms or chief complaint items in the diagnoses field; only include conditions explicitly diagnosed by the clinician.
+
 Return only valid JSON. Do not include any explanation outside the JSON object.
