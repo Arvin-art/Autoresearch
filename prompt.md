@@ -6,7 +6,7 @@ Return the following fields:
 - diagnoses (primary, secondary list)
 - medications (current list with name/dose/frequency, discontinued list with name/dose/reason)
 - allergies (list)
-- labs (list with test/value/unit/flag)
+- labs (list with test/value/unit/flag) - extract the actual measured value, not the reference range
 - vitals (bp, hr, temp_c, spo2_pct)
 - dates (symptom_onset, admission)
 - negated_symptoms (list of symptoms the patient explicitly denied)
