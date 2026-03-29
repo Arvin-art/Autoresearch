@@ -17,8 +17,9 @@ from groq import Groq
 load_dotenv()
 
 EVALUATOR_MODEL = "llama-3.1-8b-instant"  # Groq's free high-limit model
-MAX_RETRIES = 3
-RETRY_DELAY = 2  # seconds between retries on rate limit
+MAX_RETRIES = 5
+RETRY_DELAY = 10  # seconds between retries on rate limit
+EVAL_PAUSE = 2    # mandatory pause between evaluations
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Field weights must sum to 1.0
@@ -202,10 +203,12 @@ def score_single_example(extracted: dict, expected: dict) -> dict[str, float]:
         normalize(expected.get("chief_complaint", "")).split()
     )
 
-    # Diagnoses — LLMs sometimes wrap the dict in a list; unwrap if so
+    # Diagnoses — normalize whatever shape the LLM returns into a dict
     d_ext = extracted.get("diagnoses", {}) or {}
     if isinstance(d_ext, list):
         d_ext = d_ext[0] if d_ext else {}
+    if not isinstance(d_ext, dict):
+        d_ext = {}
     d_exp = expected.get("diagnoses", {}) or {}
     primary_ok = normalize(d_ext.get("primary", "")) in normalize(d_exp.get("primary", ""))
     secondary_score = score_list_field(d_ext.get("secondary", []), d_exp.get("secondary", []))
@@ -215,6 +218,8 @@ def score_single_example(extracted: dict, expected: dict) -> dict[str, float]:
     m_ext = extracted.get("medications", {}) or {}
     if isinstance(m_ext, list):
         m_ext = m_ext[0] if m_ext else {}
+    if not isinstance(m_ext, dict):
+        m_ext = {}
     m_exp = expected.get("medications", {}) or {}
     scores["medications_current"] = score_medication_list(
         m_ext.get("current", []), m_exp.get("current", [])
@@ -237,6 +242,8 @@ def score_single_example(extracted: dict, expected: dict) -> dict[str, float]:
 
     # Vitals
     v_ext = extracted.get("vitals", {}) or {}
+    if not isinstance(v_ext, dict):
+        v_ext = {}
     v_exp = expected.get("vitals", {}) or {}
     vital_fields = ["bp", "hr", "temp_c", "spo2_pct"]
     vital_scores = []
@@ -248,6 +255,8 @@ def score_single_example(extracted: dict, expected: dict) -> dict[str, float]:
 
     # Dates
     d_ext = extracted.get("dates", {}) or {}
+    if not isinstance(d_ext, dict):
+        d_ext = {}
     d_exp = expected.get("dates", {}) or {}
     date_fields = ["symptom_onset", "admission"]
     date_scores = [1.0 if normalize(d_ext.get(f)) == normalize(d_exp.get(f)) else 0.0
@@ -282,6 +291,8 @@ def run_evaluation(verbose: bool = True) -> float:
 
         extracted = extract_with_llm(client, prompt, note_text)
         field_scores = score_single_example(extracted, expected)
+        
+        time.sleep(EVAL_PAUSE)  # Mandatory pause to stay within rate limits
 
         for field, score in field_scores.items():
             all_field_scores[field].append(score)
