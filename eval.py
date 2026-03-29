@@ -9,6 +9,7 @@ Output: prints the score and a breakdown of failures
 
 import json
 import os
+import re
 import sys
 import time
 from dotenv import load_dotenv
@@ -22,14 +23,11 @@ MAX_RETRIES = 5
 RETRY_DELAY = 10  # seconds between retries on rate limit
 EVAL_PAUSE = 2    # mandatory pause between evaluations
 
-_RESPONSE_FORMAT = {
-    "type": "json_schema",
-    "json_schema": {
-        "name": "ClinicalExtraction",
-        "schema": ClinicalExtraction.model_json_schema(),
-        "strict": False,  # strict=True rejects anyOf; needed for Optional[float] in LabItem.value
-    },
-}
+_BP_FIX = re.compile(r'"bp"\s*:\s*(\d+/\d+)')
+
+def _repair_json(raw: str) -> str:
+    """Fix known LLM JSON errors before parsing. Targets "bp": 145/90 → "bp": "145/90"."""
+    return _BP_FIX.sub(r'"bp": "\1"', raw)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Field weights must sum to 1.0
@@ -68,11 +66,11 @@ def extract_with_llm(client: Groq, prompt: str, note: str) -> dict | None:
                     {"role": "system", "content": prompt},
                     {"role": "user", "content": f"Extract structured data from this clinical note:\n\n{note}"}
                 ],
-                response_format=_RESPONSE_FORMAT,
+                response_format={"type": "json_object"},
                 temperature=0.0,  # deterministic for eval
                 max_tokens=1024,
             )
-            raw = response.choices[0].message.content
+            raw = _repair_json(response.choices[0].message.content)
             return ClinicalExtraction.model_validate_json(raw).model_dump()
         except Exception as e:
             if "rate_limit" in str(e).lower() and attempt < MAX_RETRIES - 1:
