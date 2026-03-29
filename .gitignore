@@ -1,0 +1,6 @@
+.env
+.venv/
+results.tsv
+__pycache__/
+*.pyc
+data/
