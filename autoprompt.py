@@ -54,6 +54,7 @@ def run_eval() -> float:
         text=True,
         encoding="utf-8",
         errors="replace",
+        env={**os.environ, "PYTHONUNBUFFERED": "1"},
     )
     score = None
     for line in process.stdout:
@@ -133,6 +134,7 @@ Return only valid JSON. No other text.
         messages=[{"role": "user", "content": prompt_to_experimenter}],
         response_format={"type": "json_object"},
         temperature=0.7,
+        timeout=60.0,
         max_tokens=1024,
     )
 

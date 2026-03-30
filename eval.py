@@ -69,6 +69,7 @@ def extract_with_llm(client: Groq, prompt: str, note: str) -> dict | None:
                 response_format={"type": "json_object"},
                 temperature=0.0,  # deterministic for eval
                 max_tokens=1024,
+                timeout=30.0,
             )
             raw = _repair_json(response.choices[0].message.content)
             return ClinicalExtraction.model_validate_json(raw).model_dump()
@@ -97,13 +98,19 @@ def extract_with_llm(client: Groq, prompt: str, note: str) -> dict | None:
                     m2 = re.search(r'try again in (\d+(?:\.\d+)?)s', err_str)
                     if m2:
                         wait = float(m2.group(1)) + 5
-                # TPD exhausted: sleep until UTC midnight
+                # TPD exhausted: sleep until UTC midnight with heartbeat
                 if "per_day" in err_str or "tokens per day" in err_str.lower():
                     secs = 86400 - (time.time() % 86400)
-                    print(f"  Daily token limit hit. Sleeping {secs/3600:.1f}h until UTC midnight...")
-                    time.sleep(secs + 30)
+                    print(f"  Daily token limit hit. Sleeping {secs/3600:.1f}h until UTC midnight...", flush=True)
+                    deadline = time.time() + secs + 30
+                    while time.time() < deadline:
+                        chunk = min(60, deadline - time.time())
+                        time.sleep(max(0, chunk))
+                        remaining = deadline - time.time()
+                        if remaining > 0:
+                            print(f"  [heartbeat] still waiting, {remaining/3600:.1f}h remaining...", flush=True)
                 else:
-                    print(f"  Rate limit hit, waiting {wait:.0f}s...")
+                    print(f"  Rate limit hit, waiting {wait:.0f}s...", flush=True)
                     time.sleep(wait)
             else:
                 print(f"  Extraction failed: {e}")
@@ -320,7 +327,7 @@ def run_evaluation(verbose: bool = True) -> float:
     failures = []
 
     if verbose:
-        print(f"Running evaluation on {len(notes)} notes...")
+        print(f"Running evaluation on {len(notes)} notes...", flush=True)
 
     for note_item in notes:
         note_id = note_item["id"]
